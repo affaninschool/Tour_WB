@@ -22,12 +22,76 @@ import { AboutView } from './views/AboutView';
 import { BlogView } from './views/BlogView';
 import { ContactView } from './views/ContactView';
 
+const VIEW_PATHS: Record<string, string> = {
+  home: '/',
+  destinations: '/destinations',
+  packages: '/packages',
+  builder: '/builder',
+  about: '/about',
+  gazette: '/gazette',
+  contact: '/contact',
+};
+
+const VIEW_META: Record<string, { title: string; description: string }> = {
+  home: {
+    title: 'The Eastern Caravan — Land of Tigers, Tea, and Tagore',
+    description:
+      'Explore Eastern India with The Eastern Caravan: bespoke Darjeeling tea estates, Sundarbans tiger safaris, and Tagore heritage tours.',
+  },
+  destinations: {
+    title: 'Destinations Across Eastern India | The Eastern Caravan',
+    description:
+      'Discover Darjeeling tea hills, the Sundarbans mangrove delta, Shantiniketan, Dooars, and Sikkim with curated heritage guides.',
+  },
+  packages: {
+    title: 'Curated Eastern India Expeditions | The Eastern Caravan',
+    description:
+      'Browse bespoke luxury and essential tour packages across Darjeeling, Sundarbans, Kaziranga, Shantiniketan, and Kolkata.',
+  },
+  builder: {
+    title: 'Custom Caravan Builder | The Eastern Caravan',
+    description:
+      'Design your personalized Eastern India itinerary, choose stay tiers, select activities, and generate a custom expedition voucher.',
+  },
+  about: {
+    title: 'Our Heritage & Conservation Ethos | The Eastern Caravan',
+    description:
+      'Learn about The Eastern Caravan philosophy, community conservation in the Sundarbans, and heritage stewardship across Bengal.',
+  },
+  gazette: {
+    title: 'The Caravan Gazette — Stories & Field Notes | The Eastern Caravan',
+    description:
+      'Read field dispatches on Royal Bengal Tigers, single-estate Darjeeling flushes, Tagore poetry, and Himalayan biodiversity.',
+  },
+  contact: {
+    title: 'Private Concierge & Contact | The Eastern Caravan',
+    description:
+      'Reach our Kolkata Park Street headquarters and Darjeeling planters desk for bespoke Eastern India travel consultations.',
+  },
+};
+
+function resolveRouteFromPathname(pathname: string): { view: string; pkg: TourPackage | null } {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean.startsWith('/packages/')) {
+    const slug = clean.slice('/packages/'.length);
+    const matched = TOUR_PACKAGES.find((p) => p.slug === slug || p.id === slug) || null;
+    if (matched) return { view: 'detail', pkg: matched };
+    return { view: 'packages', pkg: null };
+  }
+  const matchedEntry = Object.entries(VIEW_PATHS).find(([, path]) => path === clean);
+  return { view: matchedEntry ? matchedEntry[0] : 'home', pkg: null };
+}
+
 export default function App() {
+  const initialRoute = resolveRouteFromPathname(
+    typeof window !== 'undefined' ? window.location.pathname : '/'
+  );
+
   // Global Application States
   const [audienceTier, setAudienceTier] = useState<AudienceTier>('luxury');
   const [currency, setCurrency] = useState<Currency>('INR');
-  const [currentView, setCurrentView] = useState<string>('home');
-  const [selectedPackage, setSelectedPackage] = useState<TourPackage | null>(null);
+  const [currentView, setCurrentView] = useState<string>(initialRoute.view);
+  const [selectedPackage, setSelectedPackage] = useState<TourPackage | null>(initialRoute.pkg);
 
   // Booking Modal State
   const [isBookingModalOpen, setIsBookingModalOpen] = useState<boolean>(false);
@@ -40,10 +104,58 @@ export default function App() {
     startDate: string;
   } | null>(null);
 
-  // Scroll to top on view switch
+  // Sync browser URL and dynamic SEO tags
   useEffect(() => {
+    const targetPath =
+      currentView === 'detail' && selectedPackage
+        ? `/packages/${selectedPackage.slug}`
+        : VIEW_PATHS[currentView] || '/';
+
+    if (window.location.pathname !== targetPath) {
+      try {
+        window.history.pushState({ view: currentView, packageId: selectedPackage?.id }, '', targetPath);
+      } catch {
+        // Ignore history errors in restricted environments
+      }
+    }
+
+    const pageUrl = window.location.origin + window.location.pathname;
+    const meta =
+      currentView === 'detail' && selectedPackage
+        ? {
+            title: `${selectedPackage.title} | The Eastern Caravan`,
+            description: selectedPackage.shortDesc.slice(0, 158),
+          }
+        : VIEW_META[currentView] || VIEW_META.home;
+
+    document.title = meta.title;
+
+    const setMetaTag = (selector: string, attr: 'content' | 'href', value: string) => {
+      const el = document.querySelector(selector);
+      if (el) el.setAttribute(attr, value);
+    };
+
+    setMetaTag('meta[name="description"]', 'content', meta.description);
+    setMetaTag('meta[property="og:title"]', 'content', meta.title);
+    setMetaTag('meta[property="og:description"]', 'content', meta.description);
+    setMetaTag('meta[property="og:url"]', 'content', pageUrl);
+    setMetaTag('meta[name="twitter:title"]', 'content', meta.title);
+    setMetaTag('meta[name="twitter:description"]', 'content', meta.description);
+    setMetaTag('link[rel="canonical"]', 'href', pageUrl);
+
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [currentView, selectedPackage]);
+
+  // Handle browser back/forward navigation
+  useEffect(() => {
+    const handlePopState = () => {
+      const resolved = resolveRouteFromPathname(window.location.pathname);
+      setCurrentView(resolved.view);
+      setSelectedPackage(resolved.pkg);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   // Handlers
   const handleOpenItineraryDetail = (pkg: TourPackage) => {
